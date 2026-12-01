@@ -16,10 +16,10 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(dir, {recursive: true, force: true}));
 
-const fixture = (source: string) => {
+const fixture = (source: string, extra: Record<string, unknown> = {}) => {
   fs.writeFileSync(
     path.join(dir, 'package.json'),
-    JSON.stringify({name: '@test/depcheck', version: '1.0.0', type: 'module'}),
+    JSON.stringify({name: '@test/depcheck', version: '1.0.0', type: 'module', ...extra}),
   );
   fs.mkdirSync(path.join(dir, 'src'));
   fs.writeFileSync(path.join(dir, 'src', 'index.ts'), source);
@@ -61,6 +61,23 @@ describe('depCheck', () => {
 
   test('passes when react is the only missing dependency', async () => {
     fixture("import React from 'react';\nexport const a = React;\n");
+    expect(await depCheck(dir)).toBe(true);
+  });
+
+  test('counts a package in linked.unpublishedPackages as listed', async () => {
+    fixture(
+      "import {Gutter} from 'eaves-assets/shapes/Gutter';\nimport {Parser} from 'n3';\nexport const a = [Gutter, Parser];\n",
+      {linked: {kind: 'assets', unpublishedPackages: {'eaves-assets': {repo: 'https://github.com/example/eaves-assets.git'}}}},
+    );
+    const result = await depCheck(dir);
+    expect(result).toContain('- n3');
+    expect(result).not.toContain('eaves-assets');
+  });
+
+  test('passes when the only missing dependency is listed in linked.unpublishedPackages', async () => {
+    fixture("import {Gutter} from 'eaves-assets/shapes/Gutter';\nexport const a = Gutter;\n", {
+      linked: {kind: 'assets', unpublishedPackages: {'eaves-assets': {repo: 'https://github.com/example/eaves-assets.git'}}},
+    });
     expect(await depCheck(dir)).toBe(true);
   });
 });
