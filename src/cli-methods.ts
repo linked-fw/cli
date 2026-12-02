@@ -150,7 +150,11 @@ import {
   orderBuildToolFirst,
 } from './lifecycle.js';
 import type {BuildAllPlan} from './lifecycle.js';
-import {isLinkedPackageJson, linkedKind} from './installed-packages.js';
+import {
+  isLinkedPackageJson,
+  linkedKind,
+  unpublishedPackages,
+} from './installed-packages.js';
 import {excerptBuildError} from './build-error-excerpt.js';
 export {
   ensureEnvironmentLoaded,
@@ -2002,6 +2006,21 @@ const readOwnPackageName = (packagePath: string): string | undefined => {
     return undefined;
   }
 };
+/**
+ * The packages the package lists in `linked.unpublishedPackages`: on no registry, so never in
+ * `dependencies`, but listed all the same (a checkout puts each beside it). None when its
+ * `package.json` cannot be read or its list is malformed (the checkout reports that).
+ */
+const readUnpublishedNames = (packagePath: string): Set<string> => {
+  try {
+    const pack = JSON.parse(
+      fs.readFileSync(path.join(packagePath, 'package.json'), 'utf8'),
+    );
+    return new Set(unpublishedPackages(pack).map((p) => p.name));
+  } catch {
+    return new Set();
+  }
+};
 export const depCheck = async (packagePath: string = process.cwd()) => {
   // log('Checking depencies of ' + chalk.cyan(packagePath));
   return new Promise((resolve, reject) => {
@@ -2019,6 +2038,9 @@ export const depCheck = async (packagePath: string = process.cwd()) => {
         if (ownName) {
           missing = missing.filter((dep) => dep !== ownName);
         }
+        //a package listed in linked.unpublishedPackages is listed: it is on no registry, so it has no range
+        const unpublished = readUnpublishedNames(packagePath);
+        missing = missing.filter((dep) => !unpublished.has(dep));
 
         let missingLincdPackages = missing.filter((missingDep) => {
           return lincdPackages.some((lincdPackage) => {
