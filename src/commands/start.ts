@@ -14,11 +14,10 @@
 //     deferred to vite-node migration)
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import fs from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import {isPathInside} from '../utils/platform.js';
 import fsExtra from 'fs-extra';
-import {parseWorkspacePatterns, isWorkspacePathNegated} from '../workspace-globs.js';
+import {workspaceRoots} from '../workspace-globs.js';
 import {isBundled, packageNameOf, type SsrMatcher} from '../utils/ssrBundled.js';
 
 import type {InlineConfig, UserConfigExport, ViteDevServer} from 'vite';
@@ -181,7 +180,6 @@ export async function discoverWorkspacePackages(cwd: string): Promise<WorkspaceP
   const pkgJsonPath = path.join(cwd, 'package.json');
   if (!(await fsExtra.pathExists(pkgJsonPath))) return [];
   const pkgJson = await fsExtra.readJson(pkgJsonPath);
-  const {patterns, negatedPatterns} = parseWorkspacePatterns(pkgJson.workspaces);
   const out: WorkspacePackage[] = [];
 
   // Include the root app itself so edits to <cwd>/src/* trigger HMR for
@@ -190,39 +188,14 @@ export async function discoverWorkspacePackages(cwd: string): Promise<WorkspaceP
   if (pkgJson.name && (await fsExtra.pathExists(path.join(cwd, 'src')))) {
     out.push({name: pkgJson.name, root: cwd, srcDir: path.join(cwd, 'src')});
   }
-  for (const glob of patterns) {
-    // Positive patterns are expanded by directory listing rather than with a
-    // full glob library, so only a trailing /* is honoured. Negated entries
-    // ("!packages/core") are honoured in full — watching an excluded directory
-    // would trigger HMR for a package the app does not actually resolve.
-    const m = glob.match(/^(.+?)\/\*$/);
-    const candidates: string[] = [];
-    if (m) {
-      const parent = path.join(cwd, m[1]);
-      if (await fsExtra.pathExists(parent)) {
-        const entries = await fs.readdir(parent, {withFileTypes: true});
-        for (const dirent of entries) {
-          if (dirent.isDirectory() || dirent.isSymbolicLink()) {
-            candidates.push(path.join(parent, dirent.name));
-          }
-        }
+  for (const root of await workspaceRoots(cwd, pkgJson.workspaces)) {
+    try {
+      const sub = await fsExtra.readJson(path.join(root, 'package.json'));
+      if (sub.name) {
+        out.push({name: sub.name, root, srcDir: path.join(root, 'src')});
       }
-    } else {
-      candidates.push(path.join(cwd, glob));
-    }
-    for (const root of candidates) {
-      const rel = path.relative(cwd, root).split(path.sep).join('/');
-      if (isWorkspacePathNegated(rel, negatedPatterns)) continue;
-      const pkgPath = path.join(root, 'package.json');
-      if (!(await fsExtra.pathExists(pkgPath))) continue;
-      try {
-        const sub = await fsExtra.readJson(pkgPath);
-        if (sub.name) {
-          out.push({name: sub.name, root, srcDir: path.join(root, 'src')});
-        }
-      } catch {
-        // ignore broken package.json
-      }
+    } catch {
+      // ignore broken package.json
     }
   }
 

@@ -1,7 +1,6 @@
 // Locating installed packages the way Node does, shared by the Vite config
 // helper and `linked app-doctor`.
 import fsExtra from 'fs-extra';
-import {globSync} from 'glob';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -9,10 +8,7 @@ import {isBranchName} from './integration/branchName.js';
 import {stripUserinfo} from './integration/credentials.js';
 import {EXIT_REFUSED, LocalizeError} from './localize/errors.js';
 import {normalizeGitUrl} from './localize/resolve.js';
-import {
-  isWorkspacePathNegated,
-  parseWorkspacePatterns,
-} from './workspace-globs.js';
+import {workspaceRootsSync} from './workspace-globs.js';
 
 /**
  * Framework packages that MUST be single-instance per runtime — they hold
@@ -60,16 +56,7 @@ export async function isWorkspaceRoot(dir: string): Promise<boolean> {
  * {@link isWorkspaceRoot}.
  */
 export function hasWorkspaceMembers(dir: string, workspaces: unknown): boolean {
-  const {patterns, negatedPatterns} = parseWorkspacePatterns(workspaces);
-  if (patterns.length === 0) return false;
-  const manifests = globSync(
-    patterns.map((p) => `${p.replace(/\/+$/, '')}/package.json`),
-    {cwd: dir, posix: true},
-  );
-  return manifests.some(
-    (manifest) =>
-      !isWorkspacePathNegated(path.posix.dirname(manifest), negatedPatterns),
-  );
+  return workspaceRootsSync(dir, workspaces).length > 0;
 }
 
 // Resolve a dependency name to its installed package.json the way Node does:

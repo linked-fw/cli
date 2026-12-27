@@ -17,7 +17,7 @@ import fsExtra from 'fs-extra';
 import path from 'node:path';
 import {generateScopedName} from './utils.js';
 import {generateScopedNameProduction} from './css-module-names.js';
-import {parseWorkspacePatterns, isWorkspacePathNegated} from './workspace-globs.js';
+import {workspaceRoots} from './workspace-globs.js';
 import {pinCompiledClassNames} from './plugins/pin-compiled-class-names.js';
 import {sharedInstall} from './localize/shared-install.js';
 import {
@@ -229,7 +229,7 @@ export interface LinkedViteConfigOptions {
    */
   define?: Record<string, string>;
   /**
-   * Extra workspace globs (trailing `/*`, or a direct package dir) resolved
+   * Extra workspace globs or direct package directories resolved
    * RELATIVE TO the app's cwd, in ADDITION to the app's own `workspaces` field.
    *
    * For apps whose linked-package sources live OUTSIDE their own workspace tree
@@ -418,17 +418,13 @@ export async function discoverLinkedSourceDependencies(
  * from npm name → absolute src/ directory. Used by the resolver plugin
  * to map bare specifiers like `@_linked/foo/bar` directly to source.
  *
- * Positive patterns are expanded by directory listing, so only a trailing `/*`
- * is honoured. NEGATED patterns (`"!packages/core"`) are honoured in full, with
- * npm's semantics — see ./workspace-globs.js. Skipping them would resolve a
- * package to an excluded directory that the package manager never installed
- * dependencies for.
+ * Workspace discovery and exclusion rules are shared with the HMR watcher
+ * and the linked-package scanner. See ./workspace-globs.js.
  */
 export async function discoverWorkspaces(
   extraGlobs: string[] = [],
   cwd: string = process.cwd(),
 ): Promise<WorkspaceEntry[]> {
-  const fs = await import('node:fs/promises');
   const out: WorkspaceEntry[] = [];
   const seen = new Set<string>();
   // Register a package root iff it ships a `src/` dir (source install).
@@ -440,7 +436,7 @@ export async function discoverWorkspaces(
   };
 
   // 1. The app's own `workspaces` globs — the monorepo-root case (a host app, or any app
-  //    that is itself a workspace root). Only trailing `/*` patterns.
+  //    that is itself a workspace root).
   const pkgPath = path.join(cwd, 'package.json');
   if (await fsExtra.pathExists(pkgPath)) {
     const pkg = await fsExtra.readJson(pkgPath);
@@ -448,30 +444,11 @@ export async function discoverWorkspaces(
     // `workspaceGlobs` (e.g. `../lincd.org/modules/*`). Non-existent parents
     // are skipped below, so passing both nested + standalone layouts is safe.
     // Either list may carry negations, so they are parsed together.
-    const {patterns, negatedPatterns} = parseWorkspacePatterns([
+    const roots = await workspaceRoots(cwd, [
       ...(Array.isArray(pkg.workspaces) ? pkg.workspaces : pkg.workspaces?.packages ?? []),
       ...extraGlobs,
     ]);
-    const addUnlessNegated = async (root: string): Promise<void> => {
-      const rel = path.relative(cwd, root).split(path.sep).join('/');
-      if (isWorkspacePathNegated(rel, negatedPatterns)) return;
-      await addFromRoot(root);
-    };
-    for (const pattern of patterns) {
-      const m = pattern.match(/^(.+?)\/\*$/);
-      if (m) {
-        const parent = path.join(cwd, m[1]);
-        if (await fsExtra.pathExists(parent)) {
-          for (const ent of await fs.readdir(parent, {withFileTypes: true})) {
-            if (ent.isDirectory() || ent.isSymbolicLink()) {
-              await addUnlessNegated(path.join(parent, ent.name));
-            }
-          }
-        }
-      } else {
-        await addUnlessNegated(path.join(cwd, pattern));
-      }
-    }
+    for (const root of roots) await addFromRoot(root);
   }
 
   // 2. Linked deps installed as source — including a localized checkout in an
