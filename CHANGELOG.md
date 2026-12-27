@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.1.0
+
+### Minor Changes
+
+- [#359](https://github.com/linked-fw/cli/pull/359) [`b5aaa3d`](https://github.com/linked-fw/cli/commit/b5aaa3d1c8d5e3fc6dbb7188528f8fdfb0e26894) Thanks [@flyon](https://github.com/flyon)! - A new ontology package's `src/package.ts` takes only what an ontology package uses from `linkedPackage(...)`: `registerOntologies` (its generated modules import it) and `packageName`; no `linkedShape`, `linkedUtil`, `getPackageShape`, `registerPackageExport` or `packageExports`. Its scaffold also has a `README.md` naming the package, its data file and how its modules are generated.
+
+- [#359](https://github.com/linked-fw/cli/pull/359) [`b5aaa3d`](https://github.com/linked-fw/cli/commit/b5aaa3d1c8d5e3fc6dbb7188528f8fdfb0e26894) Thanks [@flyon](https://github.com/flyon)! - A new ontology package's template carries the ontology's metadata. `buildPackageFiles(name, 'ontology', {ontology, author})` and `linked create-package`, `create-ont-package` and `create-ontology` (`--title`, `--description`, `--prefix`, `--creator`, `--maintainer`, `--status`) write it into `src/data/<name>.ttl`: `dcterms:title` (default: the name in words), `dcterms:description`, `vann:preferredNamespacePrefix` (default: the name; also the generated modules' `suggestedPrefix`), `dcterms:creator`, `schema:maintainer` (default: the creator) and `adms:status` (default: `core:Draft`). On a terminal the title, description and prefix no flag gave are asked; `--yes` (`-y`) asks nothing and uses flags and defaults only.
+
+  `create-package`, `create-ont-package` and `create-asset-package` take `--author-name`, `--author-email` and `--author-url` for `package.json` `author` (default `url`: the ontology's creator). `description` defaults to the ontology's. What is not given stays empty for you to fill in. The data file's unused `dc:` prefix is gone, and `.npmignore` ends in a newline.
+
+- [#359](https://github.com/linked-fw/cli/pull/359) [`b5aaa3d`](https://github.com/linked-fw/cli/commit/b5aaa3d1c8d5e3fc6dbb7188528f8fdfb0e26894) Thanks [@flyon](https://github.com/flyon)! - A package kind `tooling`, for a build or dev tool with no shapes, ontology or components. `linked build` (and the editor-hook `build-package`) builds it like a `library`, but it is not a linked package: `isLinkedPackageJson` is now true only for `ontology`, `assets` and `library`, so boot loading, the dev resolver, Vite's dependency exclusion, `discoverInstalledLinkedPackages` and any host that imports or lists linked packages leave it out. `isLinkedPackageKind(kind)` is the same test for a caller that holds the kind, and `isBuiltByLinkedBuild(json)` answers "does `linked build` build this". The CLI's own `package.json` now declares `"kind": "tooling"`.
+
+- [#359](https://github.com/linked-fw/cli/pull/359) [`b5aaa3d`](https://github.com/linked-fw/cli/commit/b5aaa3d1c8d5e3fc6dbb7188528f8fdfb0e26894) Thanks [@flyon](https://github.com/flyon)! - The start commands of `linked worktree add` and `linked branch start --worktree` set the app's projects root only when the app declares its env var, and every worktree (a step or an agent, not only a master's preview) now gets its own:
+
+  - New `worktree` settings in `linked.app.json`: `{"worktree": {"projectsRootVar": "MY_PROJECTS_ROOT", "testPortVar": "MY_TEST_PORT"}}` (env var names; the schema `https://linked.cm/schema/app/1.json` has the key).
+  - When `projectsRootVar` is declared and the `.env` sets that var, the printed start command sets it to the worktree's own directory: the `.env`'s relative value under the worktree, or the last segment of an absolute value under it. `worktree add` prints it too, so an agent's checkouts never land in the main checkout's.
+  - A master's preview message names the test-run port as `<testPortVar>=<port + 1>` when declared, else `port <port + 1>`.
+  - No env var name of a particular app is built in any more: an app that relied on the old built-in name declares it as `projectsRootVar` and `testPortVar`.
+
+  New exports from the worktree command module: `worktreeSettings`, `worktreeProjectsRoot`; `startEnv` drops its `preview` argument. New type `AppWorktreeSettings`.
+
 ## 2.0.1
 
 ### Patch Changes
