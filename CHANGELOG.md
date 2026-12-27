@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.1
+
+### Patch Changes
+
+- [#353](https://github.com/linked-fw/cli/pull/353) [`88d8a45`](https://github.com/linked-fw/cli/commit/88d8a45385673b74b4000f38a7cb5e9acf828610) Thanks [@flyon](https://github.com/flyon)! - `linked build`'s dependency check counts a package listed in `linked.unpublishedPackages` as listed: a package whose source imports another package that is on no registry (an asset package using a sibling's shape) builds instead of failing with "imported but not listed in package.json".
+
 ## 2.0.0
 
 ### Major Changes
