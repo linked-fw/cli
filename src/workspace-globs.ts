@@ -1,3 +1,6 @@
+import {Glob} from 'glob';
+import path from 'node:path';
+
 // `minimatch` rather than a hand-rolled matcher: a `workspaces` negation may
 // legally use brace expansion, `?` or a character class (`!packages/{a,b}`), and
 // re-deriving that by hand would mis-handle it SILENTLY — which is how the bug
@@ -71,7 +74,7 @@ export function parseWorkspacePatterns(workspaces: unknown): WorkspacePatterns {
 
     // An ODD number of `!` negates; `!!foo` is the positive `foo`.
     if (excl && excl[0].length % 2 === 1) {
-      negatedPatterns.push(pattern);
+      negatedPatterns.push(pattern.replace(/\/+$/, ''));
       continue;
     }
 
@@ -120,4 +123,48 @@ export function isWorkspacePathNegated(
       return true;
   }
   return false;
+}
+
+/**
+ * Match manifests, so a symlinked checkout works just like a directory even
+ * when more than one segment is a wildcard. Keep declaration order: Vite
+ * takes the first source it finds for a given package name.
+ */
+function workspaceSearch(cwd: string, workspaces: unknown) {
+  const {patterns, negatedPatterns} = parseWorkspacePatterns(workspaces);
+  const searches = patterns.map(
+    (pattern) =>
+      new Glob(`${pattern.replace(/\/+$/, '')}/package.json`, {
+        cwd,
+        posix: true,
+        ignore: '**/node_modules/**',
+      }),
+  );
+  const roots = (matches: string[][]): string[] => {
+    const dirs = new Set<string>();
+    for (const manifests of matches) {
+      for (const manifest of manifests.sort()) {
+        const rel = path.posix.dirname(manifest);
+        // A globstar can match the root itself. Never recurse back into it.
+        if (rel === '.' || isWorkspacePathNegated(rel, negatedPatterns))
+          continue;
+        dirs.add(path.join(cwd, rel));
+      }
+    }
+    return [...dirs];
+  };
+  return {searches, roots};
+}
+
+export async function workspaceRoots(
+  cwd: string,
+  workspaces: unknown,
+): Promise<string[]> {
+  const {searches, roots} = workspaceSearch(cwd, workspaces);
+  return roots(await Promise.all(searches.map((search) => search.walk())));
+}
+
+export function workspaceRootsSync(cwd: string, workspaces: unknown): string[] {
+  const {searches, roots} = workspaceSearch(cwd, workspaces);
+  return roots(searches.map((search) => search.walkSync()));
 }

@@ -16,7 +16,7 @@ import {
   linkedKind,
 } from './installed-packages.js';
 import {LOCAL_DIR, localMembers} from './localize/members.js';
-import {parseWorkspacePatterns, isWorkspacePathNegated} from './workspace-globs.js';
+import {workspaceRootsSync} from './workspace-globs.js';
 // Shared with the CSS loader's mode resolution, which must pick the same profiles.
 import {readEnvNamesFromArgv} from './loader-mode.js';
 import type {PackageDetails} from './interfaces.js';
@@ -358,41 +358,25 @@ function checkLocalPackagesDir(
   }
 }
 
-function checkWorkspaces(rootPath: string, workspaces: any, res: LocalPackage[]) {
-  // Negated entries ("!packages/core") are excluded the way npm excludes them
-  // — including from the exact-path branch below, which npm also subjects to
-  // them. See ./workspace-globs.js.
-  const {patterns, negatedPatterns} = parseWorkspacePatterns(workspaces);
-  const checkUnlessNegated = (packagePath: string) => {
-    const rel = path.relative(rootPath, packagePath).split(path.sep).join('/');
-    if (isWorkspacePathNegated(rel, negatedPatterns)) return;
-    checkPackagePath(rootPath, packagePath, res);
-  };
-  patterns.forEach((workspace: string) => {
-    const workspacePath = path.join(rootPath, workspace.replace('/*', ''));
-    if (workspace.indexOf('/*') !== -1) {
-      if (fs.existsSync(workspacePath)) {
-        const folders = fs.readdirSync(workspacePath);
-        folders.forEach((folder: string) => {
-          if (folder !== './' && folder !== '../') {
-            checkUnlessNegated(path.join(workspacePath, folder));
-          }
-        });
-      }
-    } else {
-      checkUnlessNegated(workspacePath);
-    }
-  });
-}
-
-function checkPackagePath(rootPath: string, packagePath: string, res: LocalPackage[]) {
-  const packageJsonPath = path.join(packagePath, 'package.json');
-  if (!fs.existsSync(packageJsonPath)) return;
-  const pack = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
-  if (pack && pack.workspaces) {
-    checkWorkspaces(packagePath, pack.workspaces, res);
-  } else if (pack) {
+function checkWorkspaces(
+  rootPath: string,
+  workspaces: unknown,
+  res: LocalPackage[],
+  seen = new Set([fs.realpathSync(rootPath)]),
+) {
+  for (const packagePath of workspaceRootsSync(rootPath, workspaces)) {
+    // A package can be both a member and a workspace root. Its children
+    // may also be matched directly by a glob higher up the tree.
+    const realPath = fs.realpathSync(packagePath);
+    if (seen.has(realPath)) continue;
+    seen.add(realPath);
+    const manifest = path.join(packagePath, 'package.json');
+    const pack = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    if (!pack) continue;
     addPackage(packagePath, 'workspace', res, pack);
+    if (pack.workspaces) {
+      checkWorkspaces(packagePath, pack.workspaces, res, seen);
+    }
   }
 }
 

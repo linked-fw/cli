@@ -147,6 +147,95 @@ describe('workspaces negated patterns', () => {
 
   // --- the three walkers ----------------------------------------------------
 
+  describe.each([
+    [
+      'Vite',
+      async (dir: string) =>
+        (await discoverWorkspaces([], dir)).map((p) => p.name),
+    ],
+    [
+      'linked packages',
+      (dir: string) => getLincdPackages(dir).map((p) => p.packageName),
+    ],
+    [
+      'HMR',
+      async (dir: string) =>
+        (await discoverWorkspacePackages(dir)).map((p) => p.name),
+    ],
+  ] as const)('%s workspace discovery', (_, names) => {
+    it('expands each segment and excludes negated members at the matched depth', async () => {
+      writeJson(path.join(tmp, 'package.json'), {
+        name: 'root',
+        workspaces: [
+          'apps/*/*',
+          '!apps/*/excluded',
+          'packages/*',
+          'apps/*/web',
+        ],
+      });
+      for (const [dir, name] of [
+        ['apps/team/web', 'web'],
+        ['apps/team/excluded', 'excluded'],
+        ['apps/other/server', 'server'],
+        ['apps/team/web/nested', 'nested'],
+        ['packages/shared', 'shared'],
+      ]) {
+        makePackage(path.join(tmp, dir), {name, linked: {kind: 'assets'}});
+      }
+      expect((await names(tmp)).sort()).toEqual(['server', 'shared', 'web']);
+    });
+
+    it('keeps a matched workspace and lists an overlapping child once', async () => {
+      writeJson(path.join(tmp, 'package.json'), {
+        name: 'root',
+        workspaces: ['apps/*/*', 'apps/*/*/libs/*', '!apps/*/excluded/'],
+      });
+      const web = path.join(tmp, 'apps', 'team', 'web');
+      makePackage(web, {
+        name: 'web',
+        linked: {kind: 'assets'},
+        workspaces: ['libs/*'],
+      });
+      makePackage(path.join(web, 'libs', 'ui'), {
+        name: 'ui',
+        linked: {kind: 'assets'},
+      });
+      makePackage(path.join(tmp, 'apps', 'team', 'excluded'), {
+        name: 'excluded',
+        linked: {kind: 'assets'},
+      });
+      expect((await names(tmp)).sort()).toEqual(['ui', 'web']);
+    });
+
+    it('still includes a symlinked package under a single wildcard', async () => {
+      writeJson(path.join(tmp, 'package.json'), {
+        name: 'root',
+        workspaces: ['packages/*'],
+      });
+      const target = path.join(tmp, 'checkout');
+      makePackage(target, {name: 'linked', linked: {kind: 'assets'}});
+      fs.mkdirSync(path.join(tmp, 'packages'));
+      fs.symlinkSync(target, path.join(tmp, 'packages', 'linked'), 'junction');
+      expect(await names(tmp)).toEqual(['linked']);
+    });
+
+    it('skips the root and installed dependencies under a recursive wildcard', async () => {
+      writeJson(path.join(tmp, 'package.json'), {
+        name: 'root',
+        workspaces: ['**'],
+      });
+      makePackage(path.join(tmp, 'node_modules', 'installed'), {
+        name: 'installed',
+        linked: {kind: 'assets'},
+      });
+      makePackage(path.join(tmp, 'apps', 'team', 'web'), {
+        name: 'web',
+        linked: {kind: 'assets'},
+      });
+      expect(await names(tmp)).toEqual(['web']);
+    });
+  });
+
   /**
    * A host app's shape in miniature: `packages/*` plus negations for the untracked
    * checkouts, and one tracked member that must survive.
